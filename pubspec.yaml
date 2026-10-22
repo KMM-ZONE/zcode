@@ -1,0 +1,37 @@
+name: zcode
+description: >
+  Dart/Flutter wrapper for zcode-core — generate and verify zCode
+  permanent/temporary circular "fingerprint" codes, locally, no backend
+  required. See the companion zcode-core package for the C engine and its
+  test results; this package is FFI plumbing on top of it.
+version: 1.0.1
+homepage: https://example.com/zcode
+
+environment:
+  sdk: ^3.13.2
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: ^2.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  ffigen: ^13.0.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        ffiPlugin: true
+      ios:
+        ffiPlugin: true
+      macos:
+        ffiPlugin: true
+      linux:
+        ffiPlugin: true
+      windows:
+        ffiPlugin: true

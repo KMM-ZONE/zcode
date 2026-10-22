@@ -1,0 +1,41 @@
+group 'com.zcode.zcode'
+version '1.0'
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.1.0'
+    }
+}
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: 'com.android.library'
+
+android {
+    namespace 'com.zcode.zcode'
+    compileSdk 34
+
+    defaultConfig {
+        minSdk 21 // matches zcode-core's README — no particular Android-version dependency in the C itself, chosen to match common Flutter plugin baselines
+        externalNativeBuild {
+            cmake {
+                cppFlags ""
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "../src/CMakeLists.txt"
+        }
+    }
+}

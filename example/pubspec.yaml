@@ -1,0 +1,22 @@
+name: zcode_example
+description: Minimal example for the zcode package — NOT run/built in the sandbox this was written in.
+publish_to: "none"
+version: 1.0.0
+
+environment:
+  sdk: ^3.13.2
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  zcode:
+    path: ../
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
