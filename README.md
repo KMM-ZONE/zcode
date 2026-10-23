@@ -8,12 +8,12 @@ backend required.
 
 What has and hasn't been verified, by layer:
 
-| Layer | Status |
-|---|---|
-| **zcode-core** (the C engine) | Genuinely tested: 25 pipeline checks, 2000 randomized Reed-Solomon trials, 20 checks through real rasterized images. See its README. |
-| **The C ABI this package's Dart code depends on** | Verified by `tool/verify_abi.py`: builds the shared library from this package's own `src/`, confirms exports, and drives it through `ctypes` with struct layouts and signatures mirroring `lib/src/zcode_bindings.dart` field-for-field (13 checks). |
-| **The Dart code itself** (`lib/`) | **Not run.** No Dart/Flutter SDK was available where this was written. The ABI it depends on is verified; the Dart code that uses it is not. |
-| **Native build files** (CMake, `Package.swift`, podspecs) | Source compiles cleanly with `gcc` using each build system's exact include paths (all three vendored locations, zero warnings). The build files themselves were **not run** through CMake/Gradle/Xcode/SPM. |
+| Layer                                                     | Status                                                                                                                                                                                                                                               |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **zcode-core** (the C engine)                             | Genuinely tested: 25 pipeline checks, 2000 randomized Reed-Solomon trials, 20 checks through real rasterized images. See its README.                                                                                                                 |
+| **The C ABI this package's Dart code depends on**         | Verified by `tool/verify_abi.py`: builds the shared library from this package's own `src/`, confirms exports, and drives it through `ctypes` with struct layouts and signatures mirroring `lib/src/zcode_bindings.dart` field-for-field (13 checks). |
+| **The Dart code itself** (`lib/`)                         | **Not run.** No Dart/Flutter SDK was available where this was written. The ABI it depends on is verified; the Dart code that uses it is not.                                                                                                         |
+| **Native build files** (CMake, `Package.swift`, podspecs) | Source compiles cleanly with `gcc` using each build system's exact include paths (all three vendored locations, zero warnings). The build files themselves were **not run** through CMake/Gradle/Xcode/SPM.                                          |
 
 **Before trusting this:** `flutter pub get`, run the example, and confirm a
 generate → verify round trip reads `userId`/`expiry`/`hasPin` back
@@ -27,7 +27,7 @@ shortcut: it's how `flutter create --template=plugin_ffi` scaffolds
 native code, and it's how virtually every Flutter plugin wrapping a C
 library works. There's no universal "depend on a precompiled C library"
 mechanism across CocoaPods/SPM (iOS/macOS), Gradle/CMake (Android) and
-CMake (Linux/Windows) at once — each needs local *source* to compile
+CMake (Linux/Windows) at once — each needs local _source_ to compile
 itself. And pub.dev is a Dart registry; it has no concept of versioned C
 source, so **you do not publish zcode-core to pub.dev** for this to work.
 
@@ -60,11 +60,11 @@ SPM-layout requirement.
 
 ### Why three copies, not one
 
-| Location | Used by |
-|---|---|
-| `src/` | CMake: Android, Linux, Windows |
-| `ios/zcode/Sources/zcode/` | SPM **and** CocoaPods: iOS |
-| `macos/zcode/Sources/zcode/` | SPM **and** CocoaPods: macOS |
+| Location                     | Used by                        |
+| ---------------------------- | ------------------------------ |
+| `src/`                       | CMake: Android, Linux, Windows |
+| `ios/zcode/Sources/zcode/`   | SPM **and** CocoaPods: iOS     |
+| `macos/zcode/Sources/zcode/` | SPM **and** CocoaPods: macOS   |
 
 Swift Package Manager requires source to physically live inside the
 package directory — it can't reach out to a sibling `../src` the way
@@ -94,6 +94,7 @@ paths every build config already sets up.
 ### Release builds: exported symbols
 
 Every public C function is marked `ZCODE_API`. Without it:
+
 - **iOS/macOS release builds dead-strip** C functions that nothing in
   native code references (the linker can't see Dart's runtime
   `lookup()`), and lookup fails with "symbol not found".

@@ -1,0 +1,25 @@
+{
+    "cSpell.words": [
+        "bindgen",
+        "bitstream",
+        "cocoapods",
+        "CSPRNG",
+        "ctypes",
+        "Emscripten",
+        "ffigen",
+        "grayscale",
+        "hmac",
+        "libsodium",
+        "libzcode",
+        "mbed",
+        "offsetof",
+        "podspec",
+        "podspecs",
+        "PRNG",
+        "RGBA",
+        "seedable",
+        "unforgeable",
+        "xorshift",
+        "ZCODE"
+    ]
+}

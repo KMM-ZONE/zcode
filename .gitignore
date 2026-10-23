@@ -5,6 +5,5 @@ build/
 .flutter-plugins-dependencies
 *.lock
 .idea/
-.vscode/
 example/.dart_tool/
 example/build/
