@@ -62,10 +62,11 @@ class Payload(C.Structure):      # mirrors ZCodePayloadNative
 
 class Geometry(C.Structure):     # mirrors ZCodeGeometryNative
     _fields_ = [("found", C.c_int32), ("centerX", C.c_float),
-                ("centerY", C.c_float), ("radius", C.c_float)]
+                ("centerY", C.c_float), ("radius", C.c_float),
+                ("axisA", C.c_float), ("axisB", C.c_float), ("angle", C.c_float)]
 
 check("sizeof(ZCodePayloadNative) == 76", C.sizeof(Payload) == 76)
-check("sizeof(ZCodeGeometryNative) == 16", C.sizeof(Geometry) == 16)
+check("sizeof(ZCodeGeometryNative) == 28", C.sizeof(Geometry) == 28)
 
 lib.zcode_generate_permanent.argtypes = [C.c_char_p, C.POINTER(C.c_uint8), C.c_size_t,
                                          C.POINTER(C.c_uint8), C.POINTER(C.c_size_t)]
@@ -106,7 +107,8 @@ def verify(svg, now, pin=None, size=900):
 
 name, uid, pl, g = verify(gen_permanent(b"abi-alice"), 1700000000)
 check("permanent: OK with correct userId", name == "OK" and uid == "abi-alice" and pl.type == 0)
-check("permanent: geometry found, radius ~ true (449.3 vs 450)", g.found == 1 and abs(g.radius - 450) < 7)
+check("permanent: geometry found; axes ~ true radius 450, near-circular, centred",
+      g.found == 1 and abs(g.axisA - 450) < 10 and abs(g.axisB - 450) < 10 and abs(g.centerX - 450) < 8)
 
 svg = gen_temporary(b"abi-bob", 2000000000, b"4821")
 name, _, _, g = verify(svg, 1700000000)

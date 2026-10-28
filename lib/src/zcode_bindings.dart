@@ -17,10 +17,17 @@
 // platform Flutter currently ships on (Android is 64-bit-only on the
 // Play Store, iOS is 64-bit-only, all desktop targets are 64-bit).
 
-import 'dart:ffi' as ffi;
+// IMPORTANT: dart:ffi and package:ffi are imported WITHOUT prefixes on
+// purpose. Their conveniences (`.ref`, `.value`, `.asTypedList`,
+// `.toNativeUtf8`, `.toDartString`, indexing an `Array`) are EXTENSION
+// members, and Dart does not apply extensions implicitly when the library
+// is imported under a prefix — each use would be reported as an undefined
+// method or getter. (An earlier version of this package imported both as
+// `ffi` / `pkg_ffi` and would have failed `dart analyze` for exactly that
+// reason.)
+import 'dart:ffi';
 import 'dart:io' show Platform;
-
-import 'package:ffi/ffi.dart' as pkg_ffi;
+import 'package:ffi/ffi.dart';
 
 /// Mirrors `zcode_status` in zcode.h. Values match the C enum exactly —
 /// do not reorder.
@@ -41,13 +48,11 @@ enum ZCodeStatus {
   final int value;
 
   static ZCodeStatus fromValue(int v) => ZCodeStatus.values.firstWhere(
-    (s) => s.value == v,
-    orElse: () => throw ArgumentError(
-      'Unknown zcode_status: $v — the '
-      'native library is probably a different version than these '
-      'bindings were written against.',
-    ),
-  );
+        (s) => s.value == v,
+        orElse: () => throw ArgumentError('Unknown zcode_status: $v — the '
+            'native library is probably a different version than these '
+            'bindings were written against.'),
+      );
 }
 
 /// Mirrors `zcode_type` in zcode.h.
@@ -73,99 +78,109 @@ const int kZCodeBitCapacity = 1024;
 /// Mirrors `zcode_payload` in zcode.h. Field order and types below were
 /// chosen specifically to reproduce the verified C layout — see the file
 /// header comment.
-final class ZCodePayloadNative extends ffi.Struct {
-  @ffi.Int32()
+final class ZCodePayloadNative extends Struct {
+  @Int32()
   external int type; // ZCodeType.value
 
-  @ffi.Array(64)
-  external ffi.Array<ffi.Uint8> userIdBytes;
+  @Array(64)
+  external Array<Uint8> userIdBytes;
 
-  @ffi.Uint32()
+  @Uint32()
   external int expiry;
 
-  @ffi.Int32()
+  @Int32()
   external int hasPin;
 }
 
 /// Mirrors `zcode_geometry` in zcode.h: where the detector found the
 /// code, in pixels of the image passed in. Layout cross-checked against
-/// the compiled C struct (sizeof = 16, offsets found=0, center_x=4,
-/// center_y=8, radius=12), same as ZCodePayloadNative above.
-final class ZCodeGeometryNative extends ffi.Struct {
-  @ffi.Int32()
+/// the compiled C struct and re-verified through ctypes by
+/// tool/verify_abi.py: sizeof = 28; offsets found=0, center_x=4,
+/// center_y=8, radius=12, axis_a=16, axis_b=20, angle=24.
+final class ZCodeGeometryNative extends Struct {
+  @Int32()
   external int found;
 
-  @ffi.Float()
+  @Float()
   external double centerX;
 
-  @ffi.Float()
+  @Float()
   external double centerY;
 
-  @ffi.Float()
+  @Float()
   external double radius;
+
+  @Float()
+  external double axisA;
+
+  @Float()
+  external double axisB;
+
+  @Float()
+  external double angle;
 }
 
 // ---- Native function signatures (C side) ---------------------------
 
-typedef ZCodeGeneratePermanentNative = ffi.Int32 Function(
-  ffi.Pointer<pkg_ffi.Utf8> userId,
-  ffi.Pointer<ffi.Uint8> appSecret,
-  ffi.Size appSecretLen,
-  ffi.Pointer<ffi.Uint8> outSvg,
-  ffi.Pointer<ffi.Size> outSvgLen,
+typedef GeneratePermanentNative = Int32 Function(
+  Pointer<Utf8> userId,
+  Pointer<Uint8> appSecret,
+  Size appSecretLen,
+  Pointer<Uint8> outSvg,
+  Pointer<Size> outSvgLen,
 );
-typedef ZCodeGeneratePermanentDart = int Function(
-  ffi.Pointer<pkg_ffi.Utf8> userId,
-  ffi.Pointer<ffi.Uint8> appSecret,
+typedef GeneratePermanentDart = int Function(
+  Pointer<Utf8> userId,
+  Pointer<Uint8> appSecret,
   int appSecretLen,
-  ffi.Pointer<ffi.Uint8> outSvg,
-  ffi.Pointer<ffi.Size> outSvgLen,
+  Pointer<Uint8> outSvg,
+  Pointer<Size> outSvgLen,
 );
 
-typedef ZCodeGenerateTemporaryNative = ffi.Int32 Function(
-  ffi.Pointer<pkg_ffi.Utf8> userId,
-  ffi.Uint32 expiryUnixSeconds,
-  ffi.Pointer<pkg_ffi.Utf8> tempPin, // nullptr if none
-  ffi.Pointer<ffi.Uint8> appSecret,
-  ffi.Size appSecretLen,
-  ffi.Pointer<ffi.Uint8> outSvg,
-  ffi.Pointer<ffi.Size> outSvgLen,
+typedef GenerateTemporaryNative = Int32 Function(
+  Pointer<Utf8> userId,
+  Uint32 expiryUnixSeconds,
+  Pointer<Utf8> tempPin, // nullptr if none
+  Pointer<Uint8> appSecret,
+  Size appSecretLen,
+  Pointer<Uint8> outSvg,
+  Pointer<Size> outSvgLen,
 );
-typedef ZCodeGenerateTemporaryDart = int Function(
-  ffi.Pointer<pkg_ffi.Utf8> userId,
+typedef GenerateTemporaryDart = int Function(
+  Pointer<Utf8> userId,
   int expiryUnixSeconds,
-  ffi.Pointer<pkg_ffi.Utf8> tempPin,
-  ffi.Pointer<ffi.Uint8> appSecret,
+  Pointer<Utf8> tempPin,
+  Pointer<Uint8> appSecret,
   int appSecretLen,
-  ffi.Pointer<ffi.Uint8> outSvg,
-  ffi.Pointer<ffi.Size> outSvgLen,
+  Pointer<Uint8> outSvg,
+  Pointer<Size> outSvgLen,
 );
 
-typedef ZCodeVerifyImageNative = ffi.Int32 Function(
-  ffi.Pointer<ffi.Uint8> pixels,
-  ffi.Int32 width,
-  ffi.Int32 height,
-  ffi.Pointer<ffi.Uint8> appSecret,
-  ffi.Size appSecretLen,
-  ffi.Uint32 currentTimeUnixSeconds,
-  ffi.Pointer<pkg_ffi.Utf8> enteredPin, // nullptr if none
-  ffi.Pointer<ZCodePayloadNative> outPayload,
-  ffi.Pointer<ZCodeGeometryNative> outGeometry,
+typedef VerifyImageNative = Int32 Function(
+  Pointer<Uint8> pixels,
+  Int32 width,
+  Int32 height,
+  Pointer<Uint8> appSecret,
+  Size appSecretLen,
+  Uint32 currentTimeUnixSeconds,
+  Pointer<Utf8> enteredPin, // nullptr if none
+  Pointer<ZCodePayloadNative> outPayload,
+  Pointer<ZCodeGeometryNative> outGeometry,
 );
-typedef ZCodeVerifyImageDart = int Function(
-  ffi.Pointer<ffi.Uint8> pixels,
+typedef VerifyImageDart = int Function(
+  Pointer<Uint8> pixels,
   int width,
   int height,
-  ffi.Pointer<ffi.Uint8> appSecret,
+  Pointer<Uint8> appSecret,
   int appSecretLen,
   int currentTimeUnixSeconds,
-  ffi.Pointer<pkg_ffi.Utf8> enteredPin,
-  ffi.Pointer<ZCodePayloadNative> outPayload,
-  ffi.Pointer<ZCodeGeometryNative> outGeometry,
+  Pointer<Utf8> enteredPin,
+  Pointer<ZCodePayloadNative> outPayload,
+  Pointer<ZCodeGeometryNative> outGeometry,
 );
 
-typedef ZCodeStatusStringNative = ffi.Pointer<pkg_ffi.Utf8> Function(ffi.Int32 status);
-typedef ZCodeStatusStringDart = ffi.Pointer<pkg_ffi.Utf8> Function(int status);
+typedef StatusStringNative = Pointer<Utf8> Function(Int32 status);
+typedef StatusStringDart = Pointer<Utf8> Function(int status);
 
 /// Loads libzcode and resolves every function this package calls.
 ///
@@ -176,24 +191,24 @@ typedef ZCodeStatusStringDart = ffi.Pointer<pkg_ffi.Utf8> Function(int status);
 /// compiled directly into the app, so symbols are resolved from the
 /// process itself rather than a separate dynamic library.
 class ZCodeBindings {
-  ZCodeBindings._(ffi.DynamicLibrary lib)
-    : generatePermanent = lib
-          .lookup<ffi.NativeFunction<ZCodeGeneratePermanentNative>>('zcode_generate_permanent')
-          .asFunction(),
-      generateTemporary = lib
-          .lookup<ffi.NativeFunction<ZCodeGenerateTemporaryNative>>('zcode_generate_temporary')
-          .asFunction(),
-      verifyImage = lib
-          .lookup<ffi.NativeFunction<ZCodeVerifyImageNative>>('zcode_verify_image')
-          .asFunction(),
-      statusString = lib
-          .lookup<ffi.NativeFunction<ZCodeStatusStringNative>>('zcode_status_string')
-          .asFunction();
+  ZCodeBindings._(DynamicLibrary lib)
+      : generatePermanent = lib
+            .lookup<NativeFunction<GeneratePermanentNative>>('zcode_generate_permanent')
+            .asFunction<GeneratePermanentDart>(),
+        generateTemporary = lib
+            .lookup<NativeFunction<GenerateTemporaryNative>>('zcode_generate_temporary')
+            .asFunction<GenerateTemporaryDart>(),
+        verifyImage = lib
+            .lookup<NativeFunction<VerifyImageNative>>('zcode_verify_image')
+            .asFunction<VerifyImageDart>(),
+        statusString = lib
+            .lookup<NativeFunction<StatusStringNative>>('zcode_status_string')
+            .asFunction<StatusStringDart>();
 
-  final ZCodeGeneratePermanentDart generatePermanent;
-  final ZCodeGenerateTemporaryDart generateTemporary;
-  final ZCodeVerifyImageDart verifyImage;
-  final ZCodeStatusStringDart statusString;
+  final GeneratePermanentDart generatePermanent;
+  final GenerateTemporaryDart generateTemporary;
+  final VerifyImageDart verifyImage;
+  final StatusStringDart statusString;
 
   static ZCodeBindings? _instance;
 
@@ -201,21 +216,20 @@ class ZCodeBindings {
     return _instance ??= ZCodeBindings._(_openLibrary());
   }
 
-  static ffi.DynamicLibrary _openLibrary() {
+  static DynamicLibrary _openLibrary() {
     if (Platform.isAndroid || Platform.isLinux) {
-      return ffi.DynamicLibrary.open('libzcode.so');
+      return DynamicLibrary.open('libzcode.so');
     }
     if (Platform.isWindows) {
-      return ffi.DynamicLibrary.open('zcode.dll');
+      return DynamicLibrary.open('zcode.dll');
     }
     if (Platform.isIOS || Platform.isMacOS) {
       // Statically linked into the app via CocoaPods — not a separate
       // library to open by path.
-      return ffi.DynamicLibrary.process();
+      return DynamicLibrary.process();
     }
     throw UnsupportedError(
-      'zcode: unsupported platform ${Platform.operatingSystem}. '
-      'Supported: Android, iOS, macOS, Linux, Windows.',
-    );
+        'zcode: unsupported platform ${Platform.operatingSystem}. '
+        'Supported: Android, iOS, macOS, Linux, Windows.');
   }
 }

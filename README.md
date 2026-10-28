@@ -8,55 +8,80 @@ backend required.
 
 What has and hasn't been verified, by layer:
 
-| Layer                                                     | Status                                                                                                                                                                                                                                               |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **zcode-core** (the C engine)                             | Genuinely tested: 25 pipeline checks, 2000 randomized Reed-Solomon trials, 20 checks through real rasterized images. See its README.                                                                                                                 |
-| **The C ABI this package's Dart code depends on**         | Verified by `tool/verify_abi.py`: builds the shared library from this package's own `src/`, confirms exports, and drives it through `ctypes` with struct layouts and signatures mirroring `lib/src/zcode_bindings.dart` field-for-field (13 checks). |
-| **The Dart code itself** (`lib/`)                         | **Not run.** No Dart/Flutter SDK was available where this was written. The ABI it depends on is verified; the Dart code that uses it is not.                                                                                                         |
-| **Native build files** (CMake, `Package.swift`, podspecs) | Source compiles cleanly with `gcc` using each build system's exact include paths (all three vendored locations, zero warnings). The build files themselves were **not run** through CMake/Gradle/Xcode/SPM.                                          |
+| Layer                                                     | Status                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **zcode-core** (the C engine)                             | Tested: 25 pipeline checks, 2000 randomized Reed-Solomon trials, 20 checks through real rasterized images, and a synthetic-camera harness (tilt, rotation, clutter, blur, noise, lighting): ~85% decoded across 0-65° tilt, 0/30 false positives. **Not tested against an actual camera.** See its README.                             |
+| **The C ABI this package's Dart code depends on**         | Verified by `tool/verify_abi.py`: builds the shared library from this package's own `src/`, confirms exports, and drives it through `ctypes` with struct layouts and signatures mirroring `lib/src/zcode_bindings.dart` field-for-field (13 checks, including the PIN flow).                                                           |
+| **The Dart code itself** (`lib/`)                         | **Not run, and not analyzed.** No Dart SDK was available where this was written, so `dart analyze` has never been run on it. It parses cleanly with a real Dart grammar and has been reviewed for the specific static-analysis traps below — but "parses" is not "analyzes clean," and the first thing to do is run `flutter analyze`. |
+| **Native build files** (CMake, `Package.swift`, podspecs) | Source compiles cleanly with `gcc` using each build system's exact include paths (all three vendored locations, zero warnings). The build files themselves were **not run** through CMake/Gradle/Xcode/SPM.                                                                                                                            |
 
-**Before trusting this:** `flutter pub get`, run the example, and confirm a
-generate → verify round trip reads `userId`/`expiry`/`hasPin` back
-correctly — then build for every platform you ship to.
+**Before trusting this:** `flutter pub get`, `flutter analyze`, run the
+example, confirm a generate -> verify round trip reads
+`userId`/`expiry`/`hasPin` back, then build for every platform you ship to.
+
+### Static-analysis traps this code was reviewed for
+
+- **Extension members need unprefixed imports.** `toNativeUtf8`,
+  `toDartString`, `asTypedList`, `.ref`, `.value` and indexing an `Array`
+  are all extension members. Dart does not apply an extension implicitly
+  when its library is imported under a prefix, so the first version of this
+  package (which imported `dart:ffi as ffi` and `package:ffi as pkg_ffi`)
+  would have reported every one of them as undefined. Both are now imported
+  unprefixed.
+- A bulk find-and-replace while fixing that once turned
+  `package:ffi/ffi.dart` into `package:ffi/dart` — caught on review, and a
+  reminder that "parses" proves little.
+- Private typedef names in a public class's public fields (a lint) — the
+  typedefs are now public.
+- An unused `ffigen` dev dependency — removed.
 
 ## Architecture: where zcode-core comes from
 
 The C source is vendored into this package (`src/` and two more copies —
-below). That's normal and expected for a Flutter FFI plugin, not a
-shortcut: it's how `flutter create --template=plugin_ffi` scaffolds
-native code, and it's how virtually every Flutter plugin wrapping a C
-library works. There's no universal "depend on a precompiled C library"
-mechanism across CocoaPods/SPM (iOS/macOS), Gradle/CMake (Android) and
-CMake (Linux/Windows) at once — each needs local _source_ to compile
-itself. And pub.dev is a Dart registry; it has no concept of versioned C
-source, so **you do not publish zcode-core to pub.dev** for this to work.
+below). That's normal for a Flutter FFI plugin, not a shortcut: it's how
+`flutter create --template=plugin_ffi` scaffolds native code. There's no
+universal "depend on a precompiled C library" mechanism across CocoaPods/SPM
+(iOS/macOS), Gradle/CMake (Android) and CMake (Linux/Windows) at once —
+each needs local _source_. And pub.dev is a Dart registry with no concept of
+versioned C source, so **you do not publish zcode-core to pub.dev**.
 
-The real risk isn't vendoring, it's a **silently drifting copy**. Two
-ways to manage that:
+### Using the zcode-core repository (recommended)
 
-**Now — `./sync_core.sh /path/to/zcode-core`.** Copies the core into all
-three locations, shows a diff first, refuses to overwrite this package's
-own `src/CMakeLists.txt`. (Tested: it detects drift independently in each
-location, repairs it, and a second run reports in-sync.) Follow it with
-`python3 tool/verify_abi.py`.
-
-**Recommended once zcode-core has its own git repo — a git submodule.**
-No registry needed, just two git repos (private is fine):
+Track https://github.com/KMM-ZONE/zcode-core as a **git submodule** at
+`third_party/zcode-core`, and use `sync_core.sh` to materialise it into the
+committed copies:
 
 ```sh
-cd zcode
-git rm -r src
-git submodule add <zcode-core-repo-url> src
-# update later:   cd src && git pull origin main && cd .. && git add src && git commit
-# fresh clone:    git clone --recurse-submodules <zcode-repo-url>
+tool/adopt_core_submodule.sh        # one time: adds the submodule + syncs
+# later, to pick up a new zcode-core commit:
+git submodule update --remote third_party/zcode-core
+./sync_core.sh third_party/zcode-core --apply
+python3 tool/verify_abi.py
+# in CI — fails the build if the committed copies drift from the submodule:
+git submodule update --init && ./sync_core.sh third_party/zcode-core --check
 ```
 
-That makes the core a versioned pointer (git records exactly which
-zcode-core commit each zcode release was built against) instead of a dead
-copy. Note SPM needs its own copy inside `ios/` and `macos/` regardless
-(see below), so with a submodule you'd still run a small copy step for
-those two — the submodule solves "which core version is this", not the
-SPM-layout requirement.
+**Why the committed copies must stay even with a submodule.** The
+submodule makes the core a versioned pointer (git records exactly which
+zcode-core commit each release was built against). But to my knowledge
+`pub` does **not** fetch submodules for `git:` dependencies, so an app that
+depends on this package by git URL would receive an empty core folder. The
+committed copies are what make the package self-contained wherever it's
+consumed; the submodule is your source of truth, and `--check` keeps the
+two honest. (If you only ever consume this package as a local `path:`
+dependency from a recursive checkout, the submodule alone would do.)
+
+The workflow above (adopt, drift detection, resync) was tested end to end
+against a local stand-in repository. It was **not** tested against your
+actual repository — that one is private and I had no credentials, so
+whoever runs it needs git access (and so does CI).
+
+### Without the repository: `./sync_core.sh /path/to/zcode-core`
+
+Same script, pointed at any checkout. Copies the core into all three
+locations, shows a diff first, never overwrites this package's own
+`src/CMakeLists.txt`. Tested: detects drift independently in each location,
+repairs it, and a second run reports in-sync.
 
 ### Why three copies, not one
 
@@ -134,24 +159,33 @@ final tempSvg = ZCode.generateTemporary(
 );
 
 // Verify a raw 8-bit grayscale buffer (row-major, width*height bytes).
-final result = ZCode.verifyImage(
+// The detector handles viewing angle, rotation, and clutter — the code does
+// not need to be held square-on or upright.
+final result = await ZCode.verifyImageAsync(   // runs on a background isolate
   grayscalePixels: bytes, width: w, height: h,
   appSecret: secret, enteredPin: userEnteredPin,
 );
+// (ZCode.verifyImage is the synchronous equivalent.)
 
-if (result.needsPin) { /* prompt, then call again with enteredPin */ }
+if (result.needsPin) { /* prompt, then verify the SAME frame again with enteredPin */ }
 else if (result.isValid) { print('Accepted: ${result.payload!.userId}'); }
 else { print('Rejected: ${result.status}'); }
 
-// Where the code was found, in PIXELS of the image you passed in — for a
-// tracking overlay. Present whenever a code was located, even if decoding
-// then failed, so a tracker can show "a code is here" regardless of validity.
-final g = result.geometry;   // ZCodeGeometry(centerX, centerY, radius) or null
+// Where the code was found, in PIXELS of the image you passed in, for a
+// tracking overlay. Present whenever a code with zCode structure was
+// located, even if decoding then failed — and NOT for random dark regions.
+// Viewed at an angle the outline is an ellipse:
+final g = result.geometry; // centerX, centerY, axisA >= axisB, angle (rad), radius
 ```
 
-`verifyImage` runs synchronously on the calling isolate. Detection and
-decode are fast in C, but if you poll frequently on large frames, consider
-running it in a background isolate — not done here, not profiled.
+**PIN prompts: verify the frame you already have.** When a result says
+`needsPin`, keep that frame's pixels and verify _that same frame_ once the
+user types the PIN. Re-capturing a fresh frame at submit time is a trap: the
+user has usually lowered the phone to type, so the new frame has no code in
+it. (The first version of the demo screen did exactly this, and a correct PIN
+appeared to fail.)
+
+`verifyImage` runs synchronously on the calling isolate (~20-30ms for a phone-sized frame on a desktop CPU; more on a phone). Use `verifyImageAsync` for live scanning. It spawns a short-lived isolate per call (a few ms of overhead) — simple, not profiled on a device.
 
 ## What this package does NOT do
 
@@ -171,6 +205,7 @@ ios/zcode.podspec, macos/zcode.podspec
 android/, linux/, windows/  Thin wrappers delegating to src/CMakeLists.txt
 lib/zcode.dart              Public API
 lib/src/zcode_bindings.dart Raw FFI declarations
-sync_core.sh                Syncs zcode-core into all three vendored copies
+sync_core.sh                Syncs zcode-core into all three vendored copies (--check for CI)
+tool/adopt_core_submodule.sh  One-time: track the zcode-core repo as a submodule
 tool/verify_abi.py          Verifies the C ABI the Dart bindings depend on
 ```

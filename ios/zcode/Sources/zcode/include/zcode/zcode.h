@@ -10,10 +10,13 @@
  *     and SVG rendering: implemented and self-tested in this sandbox
  *     (tests/golden_test.c round-trips every path, including intentional
  *     corruption to prove RS recovery).
- *   - zcode_detect_from_grayscale(): a first-pass implementation only.
- *     It has NOT been tested against a real camera photo — I have no way
- *     to produce one in this environment. Treat it as a starting point
- *     that needs real-world iteration, not a finished detector.
+ *   - zcode_verify_image(): finds a code in a grayscale image under
+ *     perspective (viewing angle), rotation, off-center placement and
+ *     clutter. Tested against SYNTHETIC camera views (pinhole projection,
+ *     blur, noise, lighting, real photographs as backgrounds) — see
+ *     tests/perspective_test.py for exactly what that does and does not
+ *     cover. NOT tested against an actual camera: no lens distortion,
+ *     motion blur, rolling shutter or screen moire.
  */
 
 #ifndef ZCODE_H
@@ -78,16 +81,28 @@ typedef struct {
 /* ---- Where the detector found the code (for a tracking overlay) ----
  *
  * In PIXELS of the input image (the caller knows its own width/height).
- * `found` is 1 whenever a bullseye was located, even if decoding then
- * failed (unreadable, expired, wrong PIN, ...): a tracker should be able
- * to show "a code is HERE" independent of whether it turned out valid.
- * 0 means nothing bullseye-like was found; other fields are meaningless.
- * The circle is the code's outer edge. */
+ * `found` is 1 only when the detector located something that passed its
+ * zCode structure check (dark disc, white gap, ring of ~64 alternating
+ * dashes, plausible data) — NOT merely "a dark region": random scenery is
+ * rejected, so a tracker driven by this doesn't wander. It is also 1 when
+ * a code was located but couldn't be decoded or was rejected (expired,
+ * wrong PIN, ...), so a tracker can show "a code is HERE" independent of
+ * validity. 0 means nothing code-like was found; other fields are then
+ * meaningless.
+ *
+ * The outline is the image of the code's outer circle. Viewed at an angle
+ * that is an ellipse: center, semi-axes (axis_a >= axis_b) and the angle
+ * of the major axis from +x in radians (image y points down). `radius` is
+ * the geometric mean sqrt(axis_a * axis_b), for callers that just want a
+ * circle. */
 typedef struct {
     int   found;
     float center_x;
     float center_y;
     float radius;
+    float axis_a;
+    float axis_b;
+    float angle;
 } zcode_geometry;
 
 /* ---- Generation ----------------------------------------------------
@@ -128,9 +143,12 @@ ZCODE_API zcode_status zcode_generate_temporary(
  *   fully-tested pipeline: Reed-Solomon correction, checksum, HMAC,
  *   payload decode, expiry/PIN logic. This is the part I can vouch for.
  *
- *   zcode_detect_from_grayscale() + zcode_verify_image(): take a raw
- *   8-bit grayscale image buffer, locate the bullseye/timing ring, sample
- *   the bits, and call the above. This is the unverified first pass.
+ *   zcode_verify_image(): takes a raw 8-bit grayscale image buffer,
+ *   finds the code (any rotation, viewed at an angle), samples the bits,
+ *   and calls the above — trying every possible rotation, since the
+ *   Reed-Solomon / CRC / HMAC checks make a wrong guess unable to pass.
+ *   There is deliberately no separate "detect only" call: with rotation
+ *   unknown there is no single set of bits to return.
  */
 
 #define ZCODE_BIT_CAPACITY 1024  /* must equal polar_grid.h's POLAR_RINGS * POLAR_SECTORS (16*64) */
@@ -142,18 +160,13 @@ ZCODE_API zcode_status zcode_decode_payload_bits(
     const char *entered_pin,  /* NULL if not supplied yet */
     zcode_payload *out_payload);
 
-ZCODE_API zcode_status zcode_detect_from_grayscale(
-    const uint8_t *pixels, int width, int height,
-    uint8_t *out_bits /* ZCODE_BIT_CAPACITY entries */,
-    zcode_geometry *out_geometry /* may be NULL */);
-
 ZCODE_API zcode_status zcode_verify_image(
     const uint8_t *pixels, int width, int height,
     const uint8_t *app_secret, size_t app_secret_len,
     uint32_t current_time_unix_seconds,
     const char *entered_pin,
     zcode_payload *out_payload,
-    zcode_geometry *out_geometry /* may be NULL; set whenever a bullseye was found, even if decode then failed */);
+    zcode_geometry *out_geometry /* may be NULL; found=1 whenever a zCode-structured target was located, even if decode then failed */);
 
 /* ---- Human-readable status, for logging/debugging in bindings ---- */
 ZCODE_API const char *zcode_status_string(zcode_status status);

@@ -4,7 +4,7 @@ description: >
   permanent/temporary circular "fingerprint" codes, locally, no backend
   required. See the companion zcode-core package for the C engine and its
   test results; this package is FFI plumbing on top of it.
-version: 0.0.1
+version: 0.1.0
 homepage: https://example.com/zcode
 
 environment:
@@ -20,7 +20,6 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  ffigen: ^13.0.0
 
 flutter:
   plugin:

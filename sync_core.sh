@@ -18,6 +18,11 @@
 # Usage:
 #   ./sync_core.sh /path/to/zcode-core          # shows a diff, asks before applying
 #   ./sync_core.sh /path/to/zcode-core --apply  # applies without asking
+#   ./sync_core.sh /path/to/zcode-core --check  # changes nothing; exits 1 if any
+#                                               # vendored copy differs (for CI)
+#
+# With the core tracked as a git submodule (see README.md and
+# tool/adopt_core_submodule.sh) the path is third_party/zcode-core.
 
 set -euo pipefail
 
@@ -25,7 +30,7 @@ CORE_PATH="${1:-}"
 APPLY="${2:-}"
 
 if [ -z "$CORE_PATH" ] || [ ! -d "$CORE_PATH/src" ]; then
-    echo "Usage: $0 /path/to/zcode-core [--apply]"
+    echo "Usage: $0 /path/to/zcode-core [--apply|--check]"
     echo "  (expects a zcode-core checkout with a src/ directory in it)"
     exit 1
 fi
@@ -75,6 +80,12 @@ fi
 
 echo "Changes found:"
 echo "$DIFF_SUMMARY"
+
+if [ "$APPLY" = "--check" ]; then
+    echo "The vendored copies are OUT OF SYNC with $CORE_PATH."
+    echo "Run: $0 $CORE_PATH --apply"
+    exit 1
+fi
 
 if [ "$APPLY" != "--apply" ]; then
     read -p "Apply these changes to all three vendored copies? [y/N] " -n 1 -r

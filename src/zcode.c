@@ -10,6 +10,7 @@
 #include "detect.h"
 #include "polar_grid.h"
 #include "pbkdf2.h"
+#include <math.h>
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
@@ -234,14 +235,24 @@ zcode_status zcode_decode_payload_bits(
     return ZCODE_OK;
 }
 
-zcode_status zcode_detect_from_grayscale(
-    const uint8_t *pixels, int width, int height,
-    uint8_t *out_bits,
-    zcode_geometry *out_geometry) {
-    if (out_geometry) out_geometry->found = 0;
-    if (!pixels || !out_bits) return ZCODE_ERR_INVALID_ARGS;
-    int r = detect_bits_from_grayscale(pixels, width, height, out_bits, out_geometry);
-    return r == 0 ? ZCODE_OK : ZCODE_ERR_NOT_DECODABLE;
+static void set_geometry(zcode_geometry *g, const detect_candidate *c) {
+    if (!g) return;
+    g->found = 1;
+    g->center_x = c->cx;
+    g->center_y = c->cy;
+    g->axis_a = c->axis_a;
+    g->axis_b = c->axis_b;
+    g->angle = c->angle;
+    g->radius = sqrtf(c->axis_a * c->axis_b);
+}
+
+/* Outcomes that mean "this WAS a valid zCode" — even though the caller may
+ * not be able to accept it yet (expired, needs a PIN, ...). Anything else
+ * (Reed-Solomon failure, checksum mismatch) means the guess at rotation or
+ * mirroring was wrong, or the read was too noisy: try the next one. */
+static int is_real_code(zcode_status st) {
+    return st == ZCODE_OK || st == ZCODE_NEEDS_PIN || st == ZCODE_ERR_EXPIRED ||
+           st == ZCODE_ERR_WRONG_PIN || st == ZCODE_ERR_TAMPERED;
 }
 
 zcode_status zcode_verify_image(
@@ -251,11 +262,42 @@ zcode_status zcode_verify_image(
     const char *entered_pin,
     zcode_payload *out_payload,
     zcode_geometry *out_geometry) {
-    uint8_t bits[ZCODE_BIT_CAPACITY];
-    zcode_status st = zcode_detect_from_grayscale(pixels, width, height, bits, out_geometry);
-    if (st != ZCODE_OK) return st;
-    return zcode_decode_payload_bits(bits, app_secret, app_secret_len,
-                                       current_time_unix_seconds, entered_pin, out_payload);
+    if (out_geometry) out_geometry->found = 0;
+    if (!pixels || !app_secret || !out_payload || width <= 0 || height <= 0) return ZCODE_ERR_INVALID_ARGS;
+
+    detect_candidate cands[DETECT_MAX_CANDIDATES];
+    int nc = detect_find_candidates(pixels, width, height, cands, DETECT_MAX_CANDIDATES);
+    if (nc == 0) return ZCODE_ERR_NOT_DECODABLE;
+
+    /* The rotation is only known modulo two sectors and the viewing
+     * handedness is ambiguous, so try every shift under both mirror
+     * hypotheses. This is safe: a wrong guess has to survive Reed-Solomon
+     * (about 2^-61 chance on random data), then a CRC-32, then a
+     * truncated HMAC. */
+    for (int ci = 0; ci < nc; ci++) {
+        for (int mirror = 0; mirror < 2; mirror++) {
+            uint8_t base[ZCODE_BIT_CAPACITY], bits[ZCODE_BIT_CAPACITY];
+            if (!detect_sample_modules(pixels, width, height, &cands[ci], mirror, base)) continue;
+            for (int shift = 0; shift < POLAR_SECTORS; shift++) {
+                for (int ring = 0; ring < POLAR_RINGS; ring++)
+                    for (int sec = 0; sec < POLAR_SECTORS; sec++)
+                        bits[polar_bit_index(ring, sec)] =
+                            base[polar_bit_index(ring, (sec + shift) % POLAR_SECTORS)];
+                zcode_status st = zcode_decode_payload_bits(bits, app_secret, app_secret_len,
+                                                            current_time_unix_seconds, entered_pin, out_payload);
+                if (is_real_code(st)) {
+                    set_geometry(out_geometry, &cands[ci]);
+                    return st;
+                }
+            }
+        }
+    }
+
+    /* A target with the right structure was found, but nothing decoded:
+     * too blurry, partly out of frame, too small, or not ours. Report where
+     * it is so a tracker can still show it. */
+    set_geometry(out_geometry, &cands[0]);
+    return ZCODE_ERR_UNRECOVERABLE;
 }
 
 const char *zcode_status_string(zcode_status status) {

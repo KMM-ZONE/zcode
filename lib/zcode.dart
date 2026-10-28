@@ -14,9 +14,11 @@
 library;
 
 import 'dart:convert';
-import 'dart:ffi' as ffi;
+// Unprefixed on purpose — see the note at the top of src/zcode_bindings.dart.
+import 'dart:ffi';
+import 'dart:isolate';
 import 'dart:typed_data';
-import 'package:ffi/ffi.dart' as pkg_ffi;
+import 'package:ffi/ffi.dart';
 
 import 'src/zcode_bindings.dart';
 
@@ -47,22 +49,37 @@ class ZCodePayload {
 
 /// Where the detector found a zCode, in **pixels of the image passed to
 /// [ZCode.verifyImage]** (not normalized — you know your own image size).
-/// The circle is the code's outer edge. Meant for drawing a tracking
-/// overlay; accurate to about a pixel on a 900px render in zcode-core's
-/// tests — a synthetic render, not a camera photo.
+///
+/// The code's outline is the image of a circle, so viewed at an angle it is
+/// an ellipse: [centerX]/[centerY], semi-axes [axisA] >= [axisB], and
+/// [angle] — the direction of the major axis in radians from +x (image y
+/// points down). [radius] is sqrt(axisA * axisB) for callers that just want
+/// a circle.
+///
+/// Reported only when the detector found something with a zCode's actual
+/// structure (dark disc, light gap, a ring of ~64 dashes) — not merely a dark
+/// region — so it doesn't wander onto random scenery. Accurate to about a
+/// pixel on synthetic renders; not yet tested on a real camera.
 class ZCodeGeometry {
   const ZCodeGeometry({
     required this.centerX,
     required this.centerY,
     required this.radius,
+    required this.axisA,
+    required this.axisB,
+    required this.angle,
   });
 
   final double centerX;
   final double centerY;
   final double radius;
+  final double axisA;
+  final double axisB;
+  final double angle;
 
   @override
-  String toString() => 'ZCodeGeometry(center: ($centerX, $centerY), radius: $radius)';
+  String toString() =>
+      'ZCodeGeometry(center: ($centerX, $centerY), axes: ($axisA, $axisB), angle: $angle)';
 }
 
 /// Result of [ZCode.verifyImage].
@@ -134,9 +151,9 @@ class ZCode {
     required Uint8List appSecret,
   }) {
     final userIdPtr = userId.toNativeUtf8();
-    final secretPtr = pkg_ffi.calloc<ffi.Uint8>(appSecret.length);
-    final svgPtr = pkg_ffi.calloc<ffi.Uint8>(_maxSvgBytes);
-    final lenPtr = pkg_ffi.calloc<ffi.Size>();
+    final secretPtr = calloc<Uint8>(appSecret.length);
+    final svgPtr = calloc<Uint8>(_maxSvgBytes);
+    final lenPtr = calloc<Size>();
     lenPtr.value = _maxSvgBytes;
 
     try {
@@ -155,10 +172,10 @@ class ZCode {
       }
       return utf8.decode(svgPtr.asTypedList(lenPtr.value));
     } finally {
-      pkg_ffi.calloc.free(userIdPtr);
-      pkg_ffi.calloc.free(secretPtr);
-      pkg_ffi.calloc.free(svgPtr);
-      pkg_ffi.calloc.free(lenPtr);
+      calloc.free(userIdPtr);
+      calloc.free(secretPtr);
+      calloc.free(svgPtr);
+      calloc.free(lenPtr);
     }
   }
 
@@ -172,10 +189,10 @@ class ZCode {
     required Uint8List appSecret,
   }) {
     final userIdPtr = userId.toNativeUtf8();
-    final pinPtr = tempPin?.toNativeUtf8() ?? ffi.nullptr.cast<pkg_ffi.Utf8>();
-    final secretPtr = pkg_ffi.calloc<ffi.Uint8>(appSecret.length);
-    final svgPtr = pkg_ffi.calloc<ffi.Uint8>(_maxSvgBytes);
-    final lenPtr = pkg_ffi.calloc<ffi.Size>();
+    final pinPtr = tempPin?.toNativeUtf8() ?? nullptr.cast<Utf8>();
+    final secretPtr = calloc<Uint8>(appSecret.length);
+    final svgPtr = calloc<Uint8>(_maxSvgBytes);
+    final lenPtr = calloc<Size>();
     lenPtr.value = _maxSvgBytes;
 
     try {
@@ -183,7 +200,7 @@ class ZCode {
       final expirySeconds = expiry.toUtc().millisecondsSinceEpoch ~/ 1000;
 
       final status = ZCodeStatus.fromValue(_b.generateTemporary(
-        userIdPtr.cast(),
+        userIdPtr,
         expirySeconds,
         pinPtr,
         secretPtr,
@@ -197,11 +214,11 @@ class ZCode {
       }
       return utf8.decode(svgPtr.asTypedList(lenPtr.value));
     } finally {
-      pkg_ffi.calloc.free(userIdPtr);
-      if (tempPin != null) pkg_ffi.calloc.free(pinPtr);
-      pkg_ffi.calloc.free(secretPtr);
-      pkg_ffi.calloc.free(svgPtr);
-      pkg_ffi.calloc.free(lenPtr);
+      calloc.free(userIdPtr);
+      if (tempPin != null) calloc.free(pinPtr);
+      calloc.free(secretPtr);
+      calloc.free(svgPtr);
+      calloc.free(lenPtr);
     }
   }
 
@@ -210,10 +227,11 @@ class ZCode {
   /// converting a camera frame or decoded image to this format is the
   /// caller's responsibility; this package does no image I/O itself).
   ///
-  /// Uses zcode-core's detector — see its README for exactly what's been
-  /// verified (clean renders, blur, resolution changes, moderate
-  /// off-center placement) and, importantly, what hasn't (a real camera
-  /// photo). Does not throw for an invalid/expired/wrong-PIN code — check
+  /// Uses zcode-core's detector, which handles viewing angle, rotation,
+  /// off-center placement and clutter — see its README for exactly what's
+  /// been measured (synthetic camera views) and, importantly, what hasn't
+  /// (a real camera). Takes ~20-30ms for a phone-sized frame on a desktop
+  /// CPU, more on a phone: prefer [verifyImageAsync] on the UI isolate. Does not throw for an invalid/expired/wrong-PIN code — check
   /// [ZCodeVerifyResult.status] (or the convenience getters).
   static ZCodeVerifyResult verifyImage({
     required Uint8List grayscalePixels,
@@ -228,11 +246,11 @@ class ZCode {
           'grayscalePixels.length (${grayscalePixels.length}) must equal width*height (${width * height})');
     }
 
-    final pixelsPtr = pkg_ffi.calloc<ffi.Uint8>(grayscalePixels.length);
-    final secretPtr = pkg_ffi.calloc<ffi.Uint8>(appSecret.length);
-    final pinPtr = enteredPin?.toNativeUtf8() ?? ffi.nullptr.cast<pkg_ffi.Utf8>();
-    final payloadPtr = pkg_ffi.calloc<ZCodePayloadNative>();
-    final geometryPtr = pkg_ffi.calloc<ZCodeGeometryNative>();
+    final pixelsPtr = calloc<Uint8>(grayscalePixels.length);
+    final secretPtr = calloc<Uint8>(appSecret.length);
+    final pinPtr = enteredPin?.toNativeUtf8() ?? nullptr.cast<Utf8>();
+    final payloadPtr = calloc<ZCodePayloadNative>();
+    final geometryPtr = calloc<ZCodeGeometryNative>();
 
     try {
       pixelsPtr.asTypedList(grayscalePixels.length).setAll(0, grayscalePixels);
@@ -257,7 +275,14 @@ class ZCode {
       ZCodeGeometry? geometry;
       final g = geometryPtr.ref;
       if (g.found != 0) {
-        geometry = ZCodeGeometry(centerX: g.centerX, centerY: g.centerY, radius: g.radius);
+        geometry = ZCodeGeometry(
+          centerX: g.centerX,
+          centerY: g.centerY,
+          radius: g.radius,
+          axisA: g.axisA,
+          axisB: g.axisB,
+          angle: g.angle,
+        );
       }
 
       if (status != ZCodeStatus.ok) {
@@ -280,11 +305,38 @@ class ZCode {
       );
       return ZCodeVerifyResult(status, payload, geometry: geometry);
     } finally {
-      pkg_ffi.calloc.free(pixelsPtr);
-      pkg_ffi.calloc.free(secretPtr);
-      if (enteredPin != null) pkg_ffi.calloc.free(pinPtr);
-      pkg_ffi.calloc.free(payloadPtr);
-      pkg_ffi.calloc.free(geometryPtr);
+      calloc.free(pixelsPtr);
+      calloc.free(secretPtr);
+      if (enteredPin != null) calloc.free(pinPtr);
+      calloc.free(payloadPtr);
+      calloc.free(geometryPtr);
     }
+  }
+
+  /// Same as [verifyImage], but runs on a background isolate so a live
+  /// camera preview doesn't stutter while it works.
+  ///
+  /// Each call spawns a short-lived isolate (a few ms of overhead) — fine
+  /// at a few calls per second, and deliberately simple. A long-lived
+  /// worker isolate would avoid that overhead; not done here, and not
+  /// profiled on a device.
+  static Future<ZCodeVerifyResult> verifyImageAsync({
+    required Uint8List grayscalePixels,
+    required int width,
+    required int height,
+    required Uint8List appSecret,
+    DateTime? currentTime,
+    String? enteredPin,
+  }) {
+    // Capture only plain sendable values; the native bindings are created
+    // fresh inside the new isolate (statics are per-isolate).
+    return Isolate.run(() => verifyImage(
+          grayscalePixels: grayscalePixels,
+          width: width,
+          height: height,
+          appSecret: appSecret,
+          currentTime: currentTime,
+          enteredPin: enteredPin,
+        ));
   }
 }
