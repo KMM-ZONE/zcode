@@ -4,12 +4,13 @@ publish_to: "none"
 version: 1.0.0
 
 environment:
-  sdk: ^3.13.2
-  flutter: ">=3.44.0"
+  sdk: ^3.14.0
+  flutter: ">=1.17.0"
 
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: any
   zcode:
     path: ../
 
@@ -20,3 +21,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+# Until zcode_core is published, point it at your checkout of the (private) zcode-core repo:
+# dependency_overrides:
+#   zcode_core:
+#     path: ../../zcode-core/packages/flutter
