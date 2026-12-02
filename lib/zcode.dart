@@ -1,4 +1,4 @@
-/// zCode: encrypted, PIN-protected, expiring circular codes - an upgraded QR code.
+/// zCode: encrypted, PIN-protected, expiring circular codes.
 ///
 /// Generate a code, then scan it from a camera frame even at an angle. The payload (up to 3,400 bytes) is encrypted
 /// under your app secret; a PIN, if you set one, is part of the key, so nothing can be decrypted without it.
@@ -140,7 +140,7 @@ class ZCodeVerifyResult {
 class ZCode {
   ZCode._();
 
-  /// Largest payload in bytes. (A QR code's largest version holds 2,953.)
+  /// Largest payload, in bytes.
   static int get maxDataLength => kZCodeMaxDataLen;
 
   /// The most data each capacity tier holds, smallest first. The generator picks the smallest tier that fits; larger

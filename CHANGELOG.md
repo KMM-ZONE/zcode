@@ -1,3 +1,17 @@
+# Changelog
+
+## 1.0.0
+
+First stable release.
+
+- Encrypted payloads, up to 3,400 bytes, text or raw binary.
+- PIN protection on permanent and temporary codes.
+- Temporary codes are rejected when expired, before anything is decrypted.
+- Codes can be scanned at an angle, rotated and off-centre.
+- Key ids, so an issuer can rotate secrets.
+- Friendly API over the `zcode_core` native engine: `generatePermanent`, `generateTemporary`, `verifyImage`, `verifyImageAsync`.
+- Works with Swift Package Manager or CocoaPods on iOS and macOS.
+
 ## 0.2.0
 
 - **Rebuilt on `zcode_core`.** The C sources are no longer copied into this package; the native code arrives as prebuilt
