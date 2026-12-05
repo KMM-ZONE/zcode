@@ -1,0 +1,60 @@
+# Publish a new version of every package in this repository through Open Flows.
+# One tag (v2.0.0) releases both packages: Flutter to pub.dev, Node to npm. Their versions move together
+# (scripts/test-version.sh --v=...).
+# This repository holds several packages under packages/; each has its own job below, so adding another package
+# means adding another pair of jobs, not another repository.
+name: Publish packages
+run-name: ${{ github.event.head_commit.message || github.ref_name }}
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Step 1: Compare the package version with existing release tags.
+  check_version:
+    name: Check package version
+    uses: KMM-ZONE/open-flows/.github/workflows/check-version.yml@v1
+    with:
+      version_file: packages/flutter/pubspec.yaml   # monorepo: the manifest lives under packages/flutter
+
+  # Step 2: Publish only the latest matching tag.
+  publish:
+    name: Publish package
+    needs: check_version
+    if: ${{ needs.check_version.outputs.tag != github.ref_name || needs.check_version.outputs.version == needs.check_version.outputs.latest_version }}
+    uses: KMM-ZONE/open-flows/.github/workflows/publish-flutter.yml@v1
+    with:
+      working_directory: packages/flutter           # monorepo: build and publish from the package folder
+      runner: ubuntu-26.04
+      flutter_channel: stable
+      check_format: true
+      analyze_paths: lib test
+      verify_tag: true
+      skip_if_published: true
+
+  # The Node package, from the same tag: npmjs.com + GitHub Packages. Needs the NPM_TOKEN and GH_PACKAGES_TOKEN secrets
+  # (see open-flows: docs/workflows/npm.md).
+  publish_node:
+    name: Publish Node package
+    needs: check_version
+    if: ${{ needs.check_version.outputs.tag != github.ref_name || needs.check_version.outputs.version == needs.check_version.outputs.latest_version }}
+    uses: KMM-ZONE/open-flows/.github/workflows/publish-npm.yml@v1
+    with:
+      working_directory: packages/node              # monorepo: build and publish from the package folder
+      install_directory: packages/node              # the lock file lives in the package, not in the repo root
+      publish_to_github: true                       # also publish to GitHub Packages (name must be scoped: @owner/pkg)
+      verify_tag: true
+      skip_if_published: true
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      GH_PACKAGES_TOKEN: ${{ secrets.PAT_TOKEN_PACKAGE }}   # PAT (classic) with write:packages

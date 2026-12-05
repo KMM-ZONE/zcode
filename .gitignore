@@ -1,10 +1,8 @@
 .dart_tool/
-.packages
 build/
-.flutter-plugins
-.flutter-plugins-dependencies
-*.lock
-.idea/
-.vscode/
-example/.dart_tool/
-example/build/
+.packages
+pubspec.lock
+pubspec_overrides.yaml
+node_modules/
+__pycache__/
+.DS_Store

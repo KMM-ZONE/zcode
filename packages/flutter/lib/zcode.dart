@@ -23,9 +23,15 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:zcode_core/zcode_core.dart';
 
-export 'package:zcode_core/zcode_core.dart' show ZCodeStatus, ZCodeType, kZCodeMaxDataLen, kZCodeMinSecretLen;
+import 'src/style.dart';
 
-const int _svgCapacity = 4 * 1024 * 1024;
+export 'package:zcode_core/zcode_core.dart'
+    show ZCodeStatus, ZCodeType, kZCodeMaxDataLen, kZCodeMinSecretLen;
+
+export 'src/style.dart';
+
+// Room for the largest tier, rounded modules and a large center image together.
+const int _svgCapacity = 8 * 1024 * 1024;
 
 /// Thrown when a code could not be generated. [status] says why (for example weak secret or payload too big).
 class ZCodeGenerateException implements Exception {
@@ -33,11 +39,15 @@ class ZCodeGenerateException implements Exception {
   final ZCodeStatus status;
 
   String get message => switch (status) {
-        ZCodeStatus.errWeakSecret => 'The app secret must be at least $kZCodeMinSecretLen bytes.',
-        ZCodeStatus.errPayloadTooBig => 'The data is larger than $kZCodeMaxDataLen bytes.',
-        ZCodeStatus.errInvalidArgs => 'Invalid arguments (empty data, a PIN over 64 bytes, or a key id outside 0-255).',
-        _ => 'Could not generate a zCode: ${status.name}.',
-      };
+    ZCodeStatus.errWeakSecret => 'The app secret must be at least $kZCodeMinSecretLen bytes.',
+    ZCodeStatus.errPayloadTooBig => 'The data is larger than $kZCodeMaxDataLen bytes.',
+    ZCodeStatus.errInvalidArgs =>
+      'Invalid arguments (empty data, a PIN over 64 bytes, or a key id outside 0-255).',
+    ZCodeStatus.errBadStyle => 'The style is invalid: a value is out of range, or the center image is not a valid PNG, JPEG, WebP or SVG.',
+    ZCodeStatus.errLowContrast =>
+      'A color in the style is too light to scan. Use darker ink colors, or a lighter background.',
+    _ => 'Could not generate a zCode: ${status.name}.',
+  };
 
   @override
   String toString() => 'ZCodeGenerateException: $message';
@@ -65,7 +75,8 @@ class ZCodeGeometry {
   final double angle;
 
   @override
-  String toString() => 'ZCodeGeometry(center: ($centerX, $centerY), axes: ($axisA, $axisB), angle: $angle)';
+  String toString() =>
+      'ZCodeGeometry(center: ($centerX, $centerY), axes: ($axisA, $axisB), angle: $angle)';
 }
 
 /// The decrypted contents. Present ONLY for a valid result: an expired code, one awaiting its PIN, or one that failed
@@ -96,23 +107,34 @@ class ZCodePayload {
   /// The payload as text (UTF-8).
   String get userId => utf8.decode(data, allowMalformed: true);
 
-  DateTime? get expiresAt => type == ZCodeType.temporary ? DateTime.fromMillisecondsSinceEpoch(expiry * 1000, isUtc: true) : null;
+  DateTime? get expiresAt => type == ZCodeType.temporary
+      ? DateTime.fromMillisecondsSinceEpoch(expiry * 1000, isUtc: true)
+      : null;
 
   @override
-  String toString() => 'ZCodePayload(type: $type, ${data.length} bytes, hasPin: $hasPin, keyId: $keyId, tier: $layout)';
+  String toString() =>
+      'ZCodePayload(type: $type, ${data.length} bytes, hasPin: $hasPin, keyId: $keyId, tier: $layout)';
 }
 
 /// The part of a code that is not secret, returned even when the result is not OK - so a UI can say "expired on ..." or
 /// "needs a PIN". Nothing here lets anyone read the payload.
 class ZCodeHeader {
-  const ZCodeHeader({required this.type, required this.expiry, required this.hasPin, required this.keyId, required this.layout});
+  const ZCodeHeader({
+    required this.type,
+    required this.expiry,
+    required this.hasPin,
+    required this.keyId,
+    required this.layout,
+  });
   final ZCodeType type;
   final int expiry;
   final bool hasPin;
   final int keyId;
   final int layout;
 
-  DateTime? get expiresAt => type == ZCodeType.temporary ? DateTime.fromMillisecondsSinceEpoch(expiry * 1000, isUtc: true) : null;
+  DateTime? get expiresAt => type == ZCodeType.temporary
+      ? DateTime.fromMillisecondsSinceEpoch(expiry * 1000, isUtc: true)
+      : null;
 }
 
 /// Result of verifying an image.
@@ -156,9 +178,17 @@ class ZCode {
     Uint8List? data,
     String? pin,
     int keyId = 0,
+    ZCodeStyle? style,
     required Uint8List appSecret,
-  }) =>
-      _generate(temporary: false, expiry: 0, bytes: _resolve(userId, data), pin: pin, keyId: keyId, secret: appSecret);
+  }) => _generate(
+    temporary: false,
+    expiry: 0,
+    bytes: _resolve(userId, data),
+    pin: pin,
+    keyId: keyId,
+    secret: appSecret,
+    style: style,
+  );
 
   /// Generates a code that expires at [expiry]. Expired codes are rejected before decryption and yield no data.
   /// [tempPin] is the older name for [pin] and still works.
@@ -169,16 +199,28 @@ class ZCode {
     String? pin,
     String? tempPin,
     int keyId = 0,
+    ZCodeStyle? style,
     required Uint8List appSecret,
   }) {
     final seconds = expiry.toUtc().millisecondsSinceEpoch ~/ 1000;
-    if (seconds < 0 || seconds > 0xFFFFFFFF) throw ArgumentError.value(expiry, 'expiry', 'must be between 1970 and 2106');
+    if (seconds < 0 || seconds > 0xFFFFFFFF) {
+      throw ArgumentError.value(expiry, 'expiry', 'must be between 1970 and 2106');
+    }
     return _generate(
-        temporary: true, expiry: seconds, bytes: _resolve(userId, data), pin: pin ?? tempPin, keyId: keyId, secret: appSecret);
+      temporary: true,
+      expiry: seconds,
+      bytes: _resolve(userId, data),
+      pin: pin ?? tempPin,
+      keyId: keyId,
+      secret: appSecret,
+      style: style,
+    );
   }
 
   static Uint8List _resolve(String? userId, Uint8List? data) {
-    if ((userId == null) == (data == null)) throw ArgumentError('Provide exactly one of userId or data.');
+    if ((userId == null) == (data == null)) {
+      throw ArgumentError('Provide exactly one of userId or data.');
+    }
     final bytes = data ?? Uint8List.fromList(utf8.encode(userId!));
     if (bytes.isEmpty) throw ArgumentError('The data must not be empty.');
     return bytes;
@@ -191,7 +233,10 @@ class ZCode {
     required String? pin,
     required int keyId,
     required Uint8List secret,
+    ZCodeStyle? style,
   }) {
+    // Validate the style first: a bad value should fail here, with Dart's own message, not deep in native code.
+    final styleJson = style?.toJson();
     final core = ZCodeCore.instance;
     final dataPtr = calloc<Uint8>(bytes.length);
     final secretPtr = calloc<Uint8>(secret.isEmpty ? 1 : secret.length);
@@ -199,13 +244,35 @@ class ZCode {
     final lenPtr = calloc<Size>();
     final hasPin = pin != null && pin.isNotEmpty;
     final pinPtr = hasPin ? pin.toNativeUtf8() : nullptr.cast<Utf8>();
+    final stylePtr = styleJson == null ? nullptr.cast<Utf8>() : styleJson.toNativeUtf8();
     try {
       dataPtr.asTypedList(bytes.length).setAll(0, bytes);
       secretPtr.asTypedList(secret.length).setAll(0, secret);
       lenPtr.value = _svgCapacity;
       final raw = temporary
-          ? core.generateTemporary(dataPtr, bytes.length, expiry, pinPtr, keyId, secretPtr, secret.length, outPtr, lenPtr)
-          : core.generatePermanent(dataPtr, bytes.length, pinPtr, keyId, secretPtr, secret.length, outPtr, lenPtr);
+          ? core.generateTemporaryStyled(
+              dataPtr,
+              bytes.length,
+              expiry,
+              pinPtr,
+              keyId,
+              secretPtr,
+              secret.length,
+              stylePtr,
+              outPtr,
+              lenPtr,
+            )
+          : core.generatePermanentStyled(
+              dataPtr,
+              bytes.length,
+              pinPtr,
+              keyId,
+              secretPtr,
+              secret.length,
+              stylePtr,
+              outPtr,
+              lenPtr,
+            );
       final status = ZCodeStatus.fromValue(raw);
       if (status != ZCodeStatus.ok) throw ZCodeGenerateException(status);
       return utf8.decode(outPtr.asTypedList(lenPtr.value));
@@ -215,6 +282,7 @@ class ZCode {
       calloc.free(outPtr);
       calloc.free(lenPtr);
       if (hasPin) calloc.free(pinPtr);
+      if (styleJson != null) calloc.free(stylePtr);
     }
   }
 
@@ -236,11 +304,15 @@ class ZCode {
     String? enteredPin,
   }) {
     if (grayscalePixels.length != width * height) {
-      throw ArgumentError('grayscalePixels.length (${grayscalePixels.length}) must equal width * height (${width * height})');
+      throw ArgumentError(
+        'grayscalePixels.length (${grayscalePixels.length}) must equal width * height (${width * height})',
+      );
     }
     final core = ZCodeCore.instance;
     // int.clamp is typed `num`, but the native call needs an int.
-    final now = ((currentTime ?? DateTime.now()).toUtc().millisecondsSinceEpoch ~/ 1000).clamp(0, 0xFFFFFFFF).toInt();
+    final now = ((currentTime ?? DateTime.now()).toUtc().millisecondsSinceEpoch ~/ 1000)
+        .clamp(0, 0xFFFFFFFF)
+        .toInt();
 
     final pixelsPtr = calloc<Uint8>(grayscalePixels.length);
     final secretPtr = calloc<Uint8>(appSecret.isEmpty ? 1 : appSecret.length);
@@ -251,14 +323,31 @@ class ZCode {
     try {
       pixelsPtr.asTypedList(grayscalePixels.length).setAll(0, grayscalePixels);
       secretPtr.asTypedList(appSecret.length).setAll(0, appSecret);
-      final status = ZCodeStatus.fromValue(core.verifyImage(
-          pixelsPtr, width, height, secretPtr, appSecret.length, now, pinPtr, payloadPtr, geometryPtr));
+      final status = ZCodeStatus.fromValue(
+        core.verifyImage(
+          pixelsPtr,
+          width,
+          height,
+          secretPtr,
+          appSecret.length,
+          now,
+          pinPtr,
+          payloadPtr,
+          geometryPtr,
+        ),
+      );
 
       final g = geometryPtr.ref;
       final geometry = g.found == 0
           ? null
           : ZCodeGeometry(
-              centerX: g.centerX, centerY: g.centerY, radius: g.radius, axisA: g.axisA, axisB: g.axisB, angle: g.angle);
+              centerX: g.centerX,
+              centerY: g.centerY,
+              radius: g.radius,
+              axisA: g.axisA,
+              axisB: g.axisB,
+              angle: g.angle,
+            );
 
       final p = payloadPtr.ref;
       final type = ZCodeType.fromValue(p.type);
@@ -269,7 +358,14 @@ class ZCode {
         }
         return ZCodeVerifyResult(
           status,
-          ZCodePayload(type: type, data: bytes, expiry: p.expiry, hasPin: p.hasPin == 1, keyId: p.keyId, layout: p.layout),
+          ZCodePayload(
+            type: type,
+            data: bytes,
+            expiry: p.expiry,
+            hasPin: p.hasPin == 1,
+            keyId: p.keyId,
+            layout: p.layout,
+          ),
           geometry: geometry,
         );
       }
@@ -279,7 +375,13 @@ class ZCode {
         null,
         geometry: geometry,
         header: hasHeader
-            ? ZCodeHeader(type: type, expiry: p.expiry, hasPin: p.hasPin == 1, keyId: p.keyId, layout: p.layout)
+            ? ZCodeHeader(
+                type: type,
+                expiry: p.expiry,
+                hasPin: p.hasPin == 1,
+                keyId: p.keyId,
+                layout: p.layout,
+              )
             : null,
       );
     } finally {
@@ -301,13 +403,15 @@ class ZCode {
     DateTime? currentTime,
     String? enteredPin,
   }) {
-    return Isolate.run(() => verifyImage(
-          grayscalePixels: grayscalePixels,
-          width: width,
-          height: height,
-          appSecret: appSecret,
-          currentTime: currentTime,
-          enteredPin: enteredPin,
-        ));
+    return Isolate.run(
+      () => verifyImage(
+        grayscalePixels: grayscalePixels,
+        width: width,
+        height: height,
+        appSecret: appSecret,
+        currentTime: currentTime,
+        enteredPin: enteredPin,
+      ),
+    );
   }
 }

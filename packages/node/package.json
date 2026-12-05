@@ -1,0 +1,25 @@
+{
+  "name": "@kmm-zone/zcode",
+  "version": "2.0.0",
+  "description": "Encrypted, PIN-protected, expiring circular codes for Node.js, Deno, Bun and browsers. Generate and scan zCodes, styled with colors, gradients and a logo.",
+  "keywords": ["zcode", "barcode", "circular-code", "encrypted", "pin", "scanner", "generator", "wasm"],
+  "homepage": "https://kmm.zone/zcode",
+  "author": "KMM-ZONE (https://kmm.zone)",
+  "license": "SEE LICENSE IN LICENSE",
+  "main": "lib/index.js",
+  "module": "lib/index.mjs",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": { "types": "./lib/index.d.ts", "import": "./lib/index.mjs", "require": "./lib/index.js", "default": "./lib/index.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "assets", "README.md", "CHANGELOG.md", "LICENSE"],
+  "sideEffects": false,
+  "engines": { "node": ">=18" },
+  "publishConfig": { "access": "public" },
+  "dependencies": { "@kmm-zone/zcode_core": "^2.0.0" },
+  "scripts": {
+    "build": "node -e \"require('./lib/index.js')\"",
+    "test": "node test/test.js"
+  }
+}
