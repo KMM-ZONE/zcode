@@ -57,4 +57,4 @@ jobs:
       skip_if_published: true
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-      GH_PACKAGES_TOKEN: ${{ secrets.PAT_TOKEN_PACKAGE }}   # PAT (classic) with write:packages
+      PAT_TOKEN_PACKAGE: ${{ secrets.PAT_TOKEN_PACKAGE }}   # PAT (classic) with write:packages
