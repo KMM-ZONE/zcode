@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- Describe this release here.
+
 ## 2.0.0
 
 First release of the Node package.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- Describe this release here.
+
 ## 2.0.0
 
 - **Styled codes.** Draw the ink as a solid color, a linear gradient or a radial gradient; round the corners of every
